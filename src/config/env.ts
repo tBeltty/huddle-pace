@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unlessWrongType } from "../utils/zodRefine.js";
 
 export const envSchema = z
   .object({
@@ -66,7 +67,7 @@ export const envSchema = z
         });
       }
     }
-  });
+  }, { when: unlessWrongType });
 
 export type EnvConfig = z.infer<typeof envSchema>;
 

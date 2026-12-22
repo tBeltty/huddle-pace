@@ -6,3 +6,7 @@ allowBuilds:
 
 overrides:
   deepmerge-ts: '>=8.0.0'
+  # @prisma/config (prisma 6.19.3, the last 6.x) pins effect to exactly 3.21.0,
+  # which has a ReDoS advisory (GHSA-7589-6fvf-x4pw, fixed in 3.22.1). No
+  # prisma 6.x or 7.x release carries a fixed pin, so the range is forced here.
+  effect: '^3.22.1'
