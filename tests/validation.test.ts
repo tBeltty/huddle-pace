@@ -169,6 +169,39 @@ describe("Zod Runtime Validation Schemas", () => {
       }
     });
 
+    test("reports a decimal percentage and a wrong total in the same pass", () => {
+      const result = scheduleModalInputSchema.safeParse({
+        ...validPayload,
+        modules: [
+          { title: "Topic 1", percentage: 10.5 },
+          { title: "Topic 2", percentage: 20 },
+        ],
+      });
+      assert.strictEqual(result.success, false);
+      if (!result.success) {
+        const messages = result.error.issues.map((i) => i.message);
+        assert.ok(messages.includes("Percentage must be a whole number."));
+        assert.ok(messages.includes("Total must equal 100%. Currently: 30.5%."));
+      }
+    });
+
+    test("keeps the custom message for a non-numeric percentage and duration", () => {
+      const result = scheduleModalInputSchema.safeParse({
+        ...validPayload,
+        totalMinutes: Number.NaN,
+        modules: [
+          { title: "Topic 1", percentage: Number.NaN },
+          { title: "Topic 2", percentage: 60 },
+        ],
+      });
+      assert.strictEqual(result.success, false);
+      if (!result.success) {
+        const messages = result.error.issues.map((i) => i.message);
+        assert.ok(messages.includes("Duration must be a positive number."));
+        assert.ok(messages.includes("Percentage must be a positive number."));
+      }
+    });
+
     test("fails with negative or non-positive percentage (negative control)", () => {
       const invalid = {
         ...validPayload,

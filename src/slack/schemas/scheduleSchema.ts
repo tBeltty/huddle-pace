@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unlessWrongType } from "../../utils/zodRefine.js";
 
 export const subtopicInputSchema = z.object({
   title: z
@@ -6,8 +7,8 @@ export const subtopicInputSchema = z.object({
     .trim()
     .min(1, "Please provide a name for this subtopic."),
   percentage: z
-    .number({ invalid_type_error: "Percentage must be a positive number." })
-    .int("Percentage must be a whole number.")
+    .number({ error: "Percentage must be a positive number." })
+    .refine(Number.isInteger, "Percentage must be a whole number.")
     .positive("Percentage must be a positive number."),
 });
 
@@ -16,8 +17,8 @@ export const scheduleModalInputSchema = z
     title: z.string().trim().min(1, "Please provide a title for the meetup."),
     channelId: z.string().trim().min(1, "Please select a target channel."),
     totalMinutes: z
-      .number({ invalid_type_error: "Duration must be a positive number." })
-      .int("Duration must be a whole number.")
+      .number({ error: "Duration must be a positive number." })
+      .refine(Number.isInteger, "Duration must be a whole number.")
       .min(0, "Duration must be a positive number."),
     speakerUserId: z.string().min(1, "Speaker is required."),
     threadTs: z.string().nullable(),
@@ -47,7 +48,7 @@ export const scheduleModalInputSchema = z
         path: ["modules", lastIndex, "percentage"],
       });
     }
-  });
+  }, { when: unlessWrongType });
 
 export type SubtopicInputDTO = z.infer<typeof subtopicInputSchema>;
 export type ScheduleModalInputDTO = z.infer<typeof scheduleModalInputSchema>;
