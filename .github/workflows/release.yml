@@ -11,7 +11,7 @@ permissions:
 jobs:
   release:
     name: Publish GitHub Release
-    runs-on: [self-hosted, huddle-pace]
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

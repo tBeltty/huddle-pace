@@ -5,15 +5,17 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-
-concurrency:
-  group: production-deploy
-  cancel-in-progress: false
+  workflow_dispatch:
 
 jobs:
   build-and-test:
     name: Build, Typecheck & Test Suite
-    runs-on: [self-hosted, huddle-pace]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: tests-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     steps:
       - name: Checkout repository
@@ -33,7 +35,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      - name: Setup Test Database Schema & Generate Client
+      - name: Setup Test Database Schema
         run: pnpm db:push
         env:
           DATABASE_URL: "file:./ci.db"
@@ -49,8 +51,11 @@ jobs:
   deploy-and-verify:
     name: Continuous Deployment & Smoke Gate
     needs: [build-and-test]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, huddle-pace]
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
 
     steps:
       - name: Execute Zero-Downtime Deployment with Rollback Gate
