@@ -5,31 +5,32 @@
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "dev": "prisma generate && tsx watch src/index.ts",
+    "build": "prisma generate && tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test tests/**/*.test.ts",
+    "test": "prisma generate && tsx --test tests/**/*.test.ts",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "prisma generate && tsc --noEmit",
     "version:patch": "npm version patch --no-git-tag-version",
     "version:minor": "npm version minor --no-git-tag-version",
     "version:major": "npm version major --no-git-tag-version",
     "page-dates": "tsx scripts/update-page-dates.ts"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": "^20.19 || ^22.12 || >=24.0"
   },
   "dependencies": {
-    "@prisma/client": "^6.4.1",
+    "@prisma/adapter-better-sqlite3": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@slack/bolt": "^3.21.4",
     "dotenv": "^16.4.7",
     "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",
-    "prisma": "^6.4.1",
+    "prisma": "7.10.1",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"
   }

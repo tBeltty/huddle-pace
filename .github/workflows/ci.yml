@@ -33,7 +33,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      - name: Setup Test Database Schema & Generate Client
+      - name: Setup Test Database Schema
         run: pnpm db:push
         env:
           DATABASE_URL: "file:./ci.db"

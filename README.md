@@ -129,7 +129,7 @@ Security reviewers can verify the codebase, business rules, and access control i
 
 ### Prerequisites
 
-- Node.js (`>= 20.0.0`, pinned via `.node-version`)
+- Node.js (20.19+, 22.12+ or 24+, pinned via `.node-version`)
 - `pnpm`
 
 ### Running the Test Suite
@@ -140,7 +140,11 @@ Clone the repository and run the automated test suite with SQLite:
 # 1. Install dependencies
 pnpm install
 
-# 2. Run the test suite
+# 2. Create a local SQLite database
+export DATABASE_URL="file:./dev.db"
+pnpm db:push
+
+# 3. Run the test suite
 pnpm test
 ```
 
@@ -165,6 +169,7 @@ src/
 ├── index.ts                   # Application lifecycle, runtime validation, and graceful shutdown
 ├── config/env.ts              # Zod validation for runtime environment variables
 ├── db/client.ts               # Prisma ORM singleton with SQLite WAL mode enabled
+├── db/transactionGuard.ts     # Keeps unrelated writes out of transactions that roll back
 ├── services/meetupService.ts  # Core domain logic, minute allocations, and report aggregations
 ├── scheduler/timerWorker.ts   # 30-second heartbeat loop driving thread updates and DM alerts
 ├── utils/progressBar.ts       # Monospace Unicode progress bar renderer
