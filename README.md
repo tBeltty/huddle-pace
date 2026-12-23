@@ -5,7 +5,7 @@
 [![CI/CD Pipeline](https://github.com/tBeltty/huddle-pace/actions/workflows/ci.yml/badge.svg)](https://github.com/tBeltty/huddle-pace/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/Release-v1.0.1-06b6d4.svg)](https://github.com/tBeltty/huddle-pace/releases)
 [![License: Source-Available](https://img.shields.io/badge/License-Source--Available%20%2F%20Audit--Only-blue.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933.svg?logo=nodedotjs&logoColor=white)](.node-version)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.19-339933.svg?logo=nodedotjs&logoColor=white)](.node-version)
 
 [![Install HuddlePace](https://img.shields.io/badge/Slack-Install%20HuddlePace-4A154B?style=for-the-badge&logo=slack&logoColor=white)](https://huddlepace.com/install)
 
