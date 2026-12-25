@@ -65,9 +65,10 @@
       position: absolute;
       top: -120px;
       left: 10%;
-      width: 650px;
+      /* The box stops at the right edge of the page; the gradient keeps its 650px size. */
+      width: min(650px, 90%);
       height: 650px;
-      background: radial-gradient(circle, rgba(6, 182, 212, 0.16) 0%, rgba(8, 11, 17, 0) 70%);
+      background: radial-gradient(circle, rgba(6, 182, 212, 0.16) 0%, rgba(8, 11, 17, 0) 70%) 0 0 / 650px 650px no-repeat;
       pointer-events: none;
       z-index: 0;
     }
@@ -1150,6 +1151,26 @@
       .btn-nav-slack {
         padding: 8px;
         border-radius: 50%;
+      }
+    }
+
+    /* Narrowest phones: tighten the nav so the Slack button stays inside the bar. */
+    @media (max-width: 359px) {
+      .navbar {
+        padding: 8px 10px;
+      }
+      .navbar .brand {
+        gap: 8px;
+        font-size: 1rem;
+      }
+      .nav-actions {
+        gap: 6px;
+      }
+      .lang-btn {
+        padding: 4px 7px;
+      }
+      .nav-actions .legal-lang-links a {
+        padding: 6px 10px;
       }
     }
 
