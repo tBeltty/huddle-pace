@@ -438,19 +438,19 @@ export class TimerWorker {
                       type: "button",
                       text: { type: "plain_text", text: "+5m Snooze", emoji: true },
                       value: JSON.stringify({ meetupId: meetup.id, minutes: 5 }),
-                      action_id: "snooze_meetup_action",
+                      action_id: "snooze_meetup_action_5",
                     },
                     {
                       type: "button",
                       text: { type: "plain_text", text: "+10m Snooze", emoji: true },
                       value: JSON.stringify({ meetupId: meetup.id, minutes: 10 }),
-                      action_id: "snooze_meetup_action",
+                      action_id: "snooze_meetup_action_10",
                     },
                     {
                       type: "button",
                       text: { type: "plain_text", text: "+20m Snooze", emoji: true },
                       value: JSON.stringify({ meetupId: meetup.id, minutes: 20 }),
-                      action_id: "snooze_meetup_action",
+                      action_id: "snooze_meetup_action_20",
                     },
                     {
                       type: "button",

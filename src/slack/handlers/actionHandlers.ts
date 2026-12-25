@@ -247,7 +247,9 @@ export function registerActionHandlers(app: App) {
   });
 
   // Action: Quick Launch from Huddle standby presence card
-  app.action("quick_launch_huddle_action", async ({ ack, body, client }) => {
+  // Slack needs a different action_id per button in a block, so the minutes are a suffix.
+  // The id without a suffix belongs to messages published before that.
+  app.action(/^quick_launch_huddle_action(_\d+)?$/, async ({ ack, body, client }) => {
     await ack();
     try {
       const b = body as any;
@@ -483,7 +485,9 @@ export function registerActionHandlers(app: App) {
   });
 
   // Action: Snooze / Extend meetup duration (+5m, +10m, +20m)
-  app.action("snooze_meetup_action", async ({ ack, body, client }) => {
+  // Slack needs a different action_id per button in a block, so the minutes are a suffix.
+  // The id without a suffix belongs to messages published before that.
+  app.action(/^snooze_meetup_action(_\d+)?$/, async ({ ack, body, client }) => {
     await ack();
     try {
       const b = body as any;
