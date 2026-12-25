@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Slack no longer rejects the card with the 15m and 25m buttons, posted when a Huddle starts without a scheduled pace or when someone mentions `@HuddlePace`.
+- Slack no longer rejects the Timebox Reached message, which offers Snooze, Just Chatting and Conclude when the scheduled time is over.
+
 ## [1.14.1] - 2026-10-17
 
 ### Changed
