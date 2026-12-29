@@ -1,5 +1,6 @@
 import { Installation, InstallationQuery, InstallationStore } from "@slack/bolt";
 import { prisma } from "../../db/client.js";
+import { isSocketMode } from "../../config/env.js";
 
 /**
  * Prisma-backed multi-tenant InstallationStore for Slack OAuth v2.
@@ -91,22 +92,22 @@ export const prismaInstallationStore: InstallationStore = {
 
 /**
  * Resolves the bot token for background tasks (like TimerWorker).
- * Falls back to process.env.SLACK_BOT_TOKEN when running in single-tenant / dev mode.
+ * Only Socket Mode, which serves one workspace, falls back to process.env.SLACK_BOT_TOKEN. In OAuth
+ * mode that token belongs to one of many workspaces, so a team without its own gets none.
  */
 export async function getBotTokenForTeam(teamId?: string | null): Promise<string | undefined> {
-  if (!teamId || teamId === "default") {
-    return process.env.SLACK_BOT_TOKEN;
-  }
+  const fallback = isSocketMode(process.env.SOCKET_MODE) ? process.env.SLACK_BOT_TOKEN : undefined;
+  if (!teamId || teamId === "default") return fallback;
 
   try {
     const record = await prisma.slackInstallation.findUnique({
       where: { teamId },
       select: { botToken: true },
     });
-    return record?.botToken || process.env.SLACK_BOT_TOKEN;
+    return record?.botToken || fallback;
   } catch (err) {
     console.warn(`Failed to resolve bot token for team ${teamId}:`, err);
-    return process.env.SLACK_BOT_TOKEN;
+    return fallback;
   }
 }
 

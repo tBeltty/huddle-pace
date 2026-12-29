@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { unlessWrongType } from "../utils/zodRefine.js";
 
+/** Socket Mode serves a single workspace and is the default; any other value means OAuth mode. */
+export function isSocketMode(value = "true"): boolean {
+  return value.toLowerCase() === "true";
+}
+
 export const envSchema = z
   .object({
     SLACK_BOT_TOKEN: z.string().optional(),
@@ -13,7 +18,7 @@ export const envSchema = z
     SOCKET_MODE: z
       .string()
       .default("true")
-      .transform((val) => val.toLowerCase() === "true"),
+      .transform(isSocketMode),
     DATABASE_URL: z.string().default("file:./dev.db"),
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
     PORT: z.coerce.number().default(3000),
