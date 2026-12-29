@@ -7,6 +7,7 @@ import { publishHomeTab } from "../slack/handlers/homeHandlers.js";
 import { formatMinutes } from "../utils/progressBar.js";
 import { findChannelHuddles, isHuddleEnded } from "../slack/utils/huddleDiscovery.js";
 import { launchMeetupInThread, notifySpeakersOfAutoLaunch, notifyCreatorOfMissedHuddle } from "../slack/handlers/actionHandlers.js";
+import { clientWithToken, type SlackClient } from "../slack/utils/slackClient.js";
 import { formatOneMinuteWarningText, formatModuleStartingText } from "../utils/pacingMessages.js";
 
 export class TimerWorker {
@@ -15,6 +16,7 @@ export class TimerWorker {
   private exitRampsSent = new Set<string>();
   private moduleWarningsSent = new Set<string>();
   private healthyRemindersSent = new Set<string>();
+  private teamsWithoutToken = new Set<string>();
 
   constructor(private app: App) {}
 
@@ -35,6 +37,26 @@ export class TimerWorker {
       clearInterval(this.timer);
       this.timer = null;
     }
+  }
+
+  /**
+   * Client and token for background calls to one workspace, or null when there is no token for it.
+   * The missing token is logged once, and again only if the workspace gets one and loses it.
+   */
+  private async getTeamAccess(teamId: string): Promise<{ client: SlackClient; botToken?: string } | null> {
+    const botToken = await getBotTokenForTeam(teamId);
+    if (botToken) {
+      this.teamsWithoutToken.delete(teamId);
+      return { client: clientWithToken(this.app.client, botToken), botToken };
+    }
+    // Single-workspace mode: the app client carries its own token.
+    if (this.app.client.token) return { client: this.app.client };
+
+    if (!this.teamsWithoutToken.has(teamId)) {
+      this.teamsWithoutToken.add(teamId);
+      console.warn(`No Slack token for team ${teamId}. Its paces are skipped until the app is installed there again.`);
+    }
+    return null;
   }
 
   private async tick() {
@@ -62,8 +84,10 @@ export class TimerWorker {
           const scheduled = MeetupService.pickClosestToNow(candidates);
           if (!scheduled) continue;
 
-          const botToken = await getBotTokenForTeam(scheduled.teamId);
-          const huddles = await findChannelHuddles(this.app.client, scheduled.channelId, botToken);
+          const access = await this.getTeamAccess(scheduled.teamId);
+          if (!access) continue;
+          const { client, botToken } = access;
+          const huddles = await findChannelHuddles(client, scheduled.channelId, botToken);
           const activeHuddle = huddles.find((h) => h.isActive);
 
           if (activeHuddle) {
@@ -79,8 +103,8 @@ export class TimerWorker {
             if (alreadyTracked) continue;
 
             console.info(`⏱️ Timer worker detected active Huddle in channel ${scheduled.channelId}. Auto-launching scheduled meetup ${scheduled.id}.`);
-            if (await launchMeetupInThread(this.app.client, scheduled.id, activeHuddle.ts, { skipSpeakerDm: true })) {
-              await notifySpeakersOfAutoLaunch(this.app.client, scheduled, botToken);
+            if (await launchMeetupInThread(client, scheduled.id, activeHuddle.ts, { skipSpeakerDm: true })) {
+              await notifySpeakersOfAutoLaunch(client, scheduled, botToken);
             }
           }
         }
@@ -99,11 +123,12 @@ export class TimerWorker {
           for (const userId of owners) homesToRefresh.set(`${meetup.teamId}:${userId}`, { userId, teamId: meetup.teamId });
 
           if (!meetup.scheduledFor || Date.now() - meetup.scheduledFor.getTime() > recentMilliseconds) continue;
-          const botToken = await getBotTokenForTeam(meetup.teamId);
-          await notifyCreatorOfMissedHuddle(this.app.client, meetup, botToken);
+          const access = await this.getTeamAccess(meetup.teamId);
+          if (access) await notifyCreatorOfMissedHuddle(access.client, meetup, access.botToken);
         }
         for (const { userId, teamId } of homesToRefresh.values()) {
-          publishHomeTab(this.app.client, userId, teamId).catch(() => {});
+          const access = await this.getTeamAccess(teamId);
+          if (access) publishHomeTab(access.client, userId, teamId).catch(() => {});
         }
       } catch (missedErr) {
         console.warn("Error marking missed meetups in timer worker:", missedErr);
@@ -127,12 +152,14 @@ export class TimerWorker {
       for (const meetup of activeMeetups) {
         if (!meetup.startedAt || !meetup.trackerMessageTs) continue;
 
-        const botToken = await getBotTokenForTeam(meetup.teamId);
+        const access = await this.getTeamAccess(meetup.teamId);
+        if (!access) continue;
+        const { client, botToken } = access;
 
         // 0. Safety Net: Verify if Slack Huddle thread has ended
         if (meetup.threadTs && meetup.threadTs !== "main") {
           try {
-            const historyRes = await this.app.client.conversations.history({
+            const historyRes = await client.conversations.history({
               token: botToken,
               channel: meetup.channelId,
               latest: meetup.threadTs,
@@ -152,7 +179,7 @@ export class TimerWorker {
                 const speakers = MeetupService.formatSpeakerMentions(meetup.speakerUserId);
 
                 if (meetup.trackerMessageTs) {
-                  await this.app.client.chat.update({
+                  await client.chat.update({
                     token: botToken,
                     channel: meetup.channelId,
                     ts: meetup.trackerMessageTs,
@@ -174,14 +201,14 @@ export class TimerWorker {
                 }
 
                 // Clean up speaker DM reminders (1-minute warnings, transitions, etc.)
-                await MeetupService.cleanupReminderDMs(updated, this.app.client, botToken);
+                await MeetupService.cleanupReminderDMs(updated, client, botToken);
                 this.exitRampsSent.delete(meetup.id);
                 this.healthyRemindersSent.delete(meetup.id);
 
                 // Refresh Home tabs
                 const speakerIds = MeetupService.parseSpeakerIds(meetup.speakerUserId);
                 for (const spkId of speakerIds) {
-                  publishHomeTab(this.app.client, spkId, meetup.teamId).catch(() => {});
+                  publishHomeTab(client, spkId, meetup.teamId).catch(() => {});
                 }
                 continue;
               }
@@ -215,7 +242,7 @@ export class TimerWorker {
 
         // 1. Update the live in-channel tracker message
         try {
-          await this.app.client.chat.update({
+          await client.chat.update({
             token: botToken,
             channel: meetup.channelId,
             ts: meetup.trackerMessageTs,
@@ -246,17 +273,18 @@ export class TimerWorker {
           if (slackError === "message_not_found" || slackError === "channel_not_found") {
             console.warn(`Tracker message missing for meetup ${meetup.id}. Concluding session.`);
             await MeetupService.concludeMeetup(meetup.id);
-            await MeetupService.cleanupReminderDMs(meetup, this.app.client, botToken);
+            await MeetupService.cleanupReminderDMs(meetup, client, botToken);
             this.exitRampsSent.delete(meetup.id);
             this.healthyRemindersSent.delete(meetup.id);
             continue;
           }
         }
 
-        // 2. Proactively refresh App Home for speakers so progress updates in real time
+        // 2. Proactively refresh App Home for speakers so progress updates in real time.
+        // Ticks run twice a minute and the view counts whole minutes, so unchanged views are skipped.
         const speakerIds = MeetupService.parseSpeakerIds(meetup.speakerUserId);
         for (const spkId of speakerIds) {
-          publishHomeTab(this.app.client, spkId, meetup.teamId).catch(() => {});
+          publishHomeTab(client, spkId, meetup.teamId, { onlyIfChanged: true }).catch(() => {});
         }
 
         // If in Just Chatting mode or Open Stopwatch mode, skip pacing DMs and formal exit ramp
@@ -272,7 +300,7 @@ export class TimerWorker {
           if (reminderDmEnabled) {
             for (const speakerId of speakerIds) {
               try {
-                const res = await this.app.client.chat.postMessage({
+                const res = await client.chat.postMessage({
                   token: botToken,
                   channel: speakerId,
                   text: warningText,
@@ -286,7 +314,7 @@ export class TimerWorker {
             }
           } else {
             try {
-              await this.app.client.chat.postMessage({
+              await client.chat.postMessage({
                 token: botToken,
                 channel: meetup.channelId,
                 thread_ts: meetup.threadTs || meetup.trackerMessageTs,
@@ -317,7 +345,7 @@ export class TimerWorker {
           if (reminderDmEnabled) {
             for (const speakerId of speakerIds) {
               try {
-                const res = await this.app.client.chat.postMessage({
+                const res = await client.chat.postMessage({
                   token: botToken,
                   channel: speakerId,
                   text: messageText,
@@ -331,7 +359,7 @@ export class TimerWorker {
             }
           } else {
             try {
-              await this.app.client.chat.postMessage({
+              await client.chat.postMessage({
                 token: botToken,
                 channel: meetup.channelId,
                 thread_ts: meetup.threadTs || meetup.trackerMessageTs,
@@ -401,7 +429,7 @@ export class TimerWorker {
             }
 
             try {
-              await this.app.client.chat.postMessage({
+              await client.chat.postMessage({
                 token: botToken,
                 channel: meetup.channelId,
                 thread_ts: meetup.threadTs || meetup.trackerMessageTs,
@@ -418,7 +446,7 @@ export class TimerWorker {
         if (isOvertime && meetup.status === "ACTIVE" && !this.exitRampsSent.has(meetup.id)) {
           this.exitRampsSent.add(meetup.id);
           try {
-            await this.app.client.chat.postMessage({
+            await client.chat.postMessage({
               token: botToken,
               channel: meetup.channelId,
               thread_ts: meetup.threadTs || meetup.trackerMessageTs,
@@ -480,7 +508,7 @@ export class TimerWorker {
             const timeUpText = `⏱️ *Time is up for "${meetup.title}".* The scheduled ${meetup.totalMinutes}m are over. If the conversation keeps going, switch to Just Chatting so the extra time stays out of your overtime stats.`;
             for (const speakerId of speakerIds) {
               try {
-                const res = await this.app.client.chat.postMessage({
+                const res = await client.chat.postMessage({
                   token: botToken,
                   channel: speakerId,
                   text: timeUpText,

@@ -1,5 +1,7 @@
 import { getScheduleContext, resolveZoneForUser } from "../utils/scheduleZone.js";
+import { createHash } from "node:crypto";
 import { App } from "@slack/bolt";
+import { clientWithToken } from "../utils/slackClient.js";
 import { MeetupService } from "../../services/meetupService.js";
 import { buildHomeTabView, buildGuideModal } from "../ui/homeTab.js";
 import { buildScheduleModal } from "../ui/scheduleModal.js";
@@ -7,33 +9,42 @@ import { buildPacingReportBlocks } from "../ui/reportBlock.js";
 import { buildSettingsModal } from "../ui/settingsModal.js";
 import { prisma } from "../../db/client.js";
 
+/** Fingerprint of the last view Slack accepted for each person, by workspace and user. */
+const lastPublishedViews = new Map<string, string>();
+
 /**
- * Centralized publisher for a user's App Home view.
+ * Centralized publisher for a user's App Home view. With `onlyIfChanged`, a view identical to the
+ * last one published is not sent again; periodic refreshes use it to stay clear of Slack's rate limits.
  */
 export async function publishHomeTab(
   client: any,
   userId: string,
-  teamId?: string
+  teamId?: string,
+  options: { onlyIfChanged?: boolean } = {}
 ): Promise<void> {
+  const viewKey = `${teamId || "default"}:${userId}`;
   try {
-    const [active, upcoming, manualStart, missed, zone, stats] = await Promise.all([
+    const [active, upcoming, manualStart, missed, zone] = await Promise.all([
       MeetupService.getActiveMeetups(teamId),
       MeetupService.getUpcomingMeetups(teamId),
       MeetupService.getManualStartMeetupsForTeam(teamId),
       MeetupService.getMissedMeetups(teamId),
       resolveZoneForUser(client, userId, teamId || "default"),
-      MeetupService.getReportViewer(client, userId, teamId || "default").then((viewer) =>
-        MeetupService.getPacingReportStats(30, teamId, viewer)
-      ),
     ]);
 
-    const view = buildHomeTabView(active, upcoming, stats, userId, { manualStartMeetups: manualStart, missedMeetups: missed, zone });
+    // The view shows no analytics, so none are computed: that would cost an admin lookup in Slack per refresh.
+    const view = buildHomeTabView(active, upcoming, undefined, userId, { manualStartMeetups: manualStart, missedMeetups: missed, zone });
+    const fingerprint = createHash("sha256").update(JSON.stringify(view)).digest("base64");
+    if (options.onlyIfChanged && lastPublishedViews.get(viewKey) === fingerprint) return;
+
     await client.views.publish({
       user_id: userId,
       view,
     });
+    lastPublishedViews.set(viewKey, fingerprint);
     console.info(`⚡ App Home tab published for user ${userId} (blocks: ${view.blocks.length})`);
   } catch (error: any) {
+    lastPublishedViews.delete(viewKey);
     console.error(`Error publishing App Home tab for user ${userId}:`, error?.data || error.message || error);
   }
 }
@@ -47,9 +58,8 @@ export async function syncAllAppHomes(app: App): Promise<void> {
     for (const install of installations) {
       if (!install.botToken) continue;
       // Fetch workspace members using WebClient
-      const client = app.client;
-      const usersRes = (await client.users.list({
-        token: install.botToken,
+      const teamClient = clientWithToken(app.client, install.botToken);
+      const usersRes = (await teamClient.users.list({
         limit: 100,
       })) as any;
 
@@ -58,21 +68,6 @@ export async function syncAllAppHomes(app: App): Promise<void> {
       );
 
       for (const member of nonBots) {
-        // Use custom client wrapper with the team's bot token
-        const teamClient = {
-          views: {
-            publish: (args: any) =>
-              client.views.publish({
-                ...args,
-                token: install.botToken!,
-              }),
-            open: (args: any) =>
-              client.views.open({
-                ...args,
-                token: install.botToken!,
-              }),
-          },
-        };
         await publishHomeTab(teamClient, member.id, install.teamId || undefined);
       }
     }
