@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Slack no longer rejects the card with the 15m and 25m buttons, posted when a Huddle starts without a scheduled pace or when someone mentions `@HuddlePace`.
 - Slack no longer rejects the Timebox Reached message, which offers Snooze, Just Chatting and Conclude when the scheduled time is over.
 - The website no longer scrolls sideways on phones, and the top bar keeps the Slack button inside it on screens narrower than 360 px.
+- App Home shows the progress of a running pace to its speakers in every workspace. Slack was rejecting those updates.
+- A scheduled pace also starts from the periodic Huddle check, which covers Huddles that Slack does not announce to HuddlePace.
+- The missed Huddle message shows the time in each person's timezone when the workspace uses that setting.
 
 ## [1.14.1] - 2026-10-17
 

@@ -8,6 +8,23 @@ import { launchMeetupInThread, notifySpeakersOfAutoLaunch } from "./actionHandle
 // Cache of Huddle thread timestamps where standby or auto-start was already posted
 const greetedHuddleThreads = new Set<string>();
 
+// Shapes of user_huddle_changed already logged since the last start
+const loggedEventShapes = new Set<string>();
+const MAX_LOGGED_EVENT_SHAPES = 50;
+
+/**
+ * Logs which fields Slack sends in user_huddle_changed, once per distinct set of fields. Only the
+ * names of the event, user and profile fields are logged, never their values: they are personal data.
+ */
+function logHuddleEventShape(event: any) {
+  const names = (value: unknown) =>
+    value && typeof value === "object" ? Object.keys(value).sort().join(",") : "(missing)";
+  const shape = `event=[${names(event)}] user=[${names(event?.user)}] profile=[${names(event?.user?.profile)}]`;
+  if (loggedEventShapes.has(shape) || loggedEventShapes.size >= MAX_LOGGED_EVENT_SHAPES) return;
+  loggedEventShapes.add(shape);
+  console.info(`user_huddle_changed new event shape: ${shape}`);
+}
+
 export function registerHuddleHandlers(app: App) {
   // Listen for message events on channels (new Huddles, Huddle ends, thread messages)
   app.event("message", async ({ event, client, context }) => {
@@ -269,6 +286,7 @@ export function registerHuddleHandlers(app: App) {
       const userId = e.user?.id;
       const huddleState = e.user?.profile?.huddle_state;
       const teamId = context.teamId || e.user?.team_id;
+      logHuddleEventShape(e);
 
       if (!userId) return;
 
