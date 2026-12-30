@@ -7,6 +7,7 @@ import { App } from "@slack/bolt";
 import { prisma } from "../src/db/client.js";
 import { TimerWorker } from "../src/scheduler/timerWorker.js";
 import { MeetupService } from "../src/services/meetupService.js";
+import { getBotTokenForTeam } from "../src/slack/oauth/installationStore.js";
 import { publishHomeTab, syncAllAppHomes } from "../src/slack/handlers/homeHandlers.js";
 
 // A local stand-in for the Slack Web API that checks credentials the way Slack does: no token is
@@ -77,6 +78,7 @@ let app: App;
 let worker: any;
 let warnings: string[] = [];
 const envToken = process.env.SLACK_BOT_TOKEN;
+const envSocketMode = process.env.SOCKET_MODE;
 
 const published = () => calls.filter((c) => c.method === "views.publish");
 const failed = () => calls.filter((c) => c.error);
@@ -85,6 +87,14 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** The Home refresh is not awaited by the worker, so wait for it to reach Slack. */
 async function waitForPublishes(count: number) {
   for (let i = 0; i < 100 && published().length < count; i++) await pause(30);
+}
+
+/** Waits until no request has arrived for a moment, so late ones do not leak into the next step. */
+async function settle() {
+  for (let seen = -1; seen !== calls.length; ) {
+    seen = calls.length;
+    await pause(200);
+  }
 }
 
 async function createPace(w: Workspace, data: Record<string, unknown> = {}) {
@@ -108,7 +118,8 @@ const running = () => ({
 });
 
 before(async () => {
-  delete process.env.SLACK_BOT_TOKEN; // OAuth mode: no workspace token in the environment
+  delete process.env.SLACK_BOT_TOKEN;
+  process.env.SOCKET_MODE = "false"; // OAuth mode
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const slackApiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/`;
   // Like production in OAuth mode, app.client has no token of its own.
@@ -141,12 +152,15 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  await settle();
   mock.restoreAll();
   await prisma.meetup.deleteMany({ where: { teamId: { in: teamIds } } });
 });
 
 after(async () => {
   if (envToken !== undefined) process.env.SLACK_BOT_TOKEN = envToken;
+  if (envSocketMode === undefined) delete process.env.SOCKET_MODE;
+  else process.env.SOCKET_MODE = envSocketMode;
   await prisma.slackInstallation.deleteMany({ where: { teamId: { in: teamIds } } });
   await prisma.workspaceSettings.deleteMany({ where: { teamId: { in: teamIds } } });
   await prisma.$disconnect();
@@ -218,11 +232,51 @@ describe("a workspace without a token", () => {
   test("is logged once and does not stop the others", async () => {
     await createPace(orphan, running());
     await createPace(alpha, running());
-    for (let i = 0; i < 3; i++) await worker.tick();
-    await waitForPublishes(1);
+    for (let i = 0; i < 3; i++) {
+      await worker.tick();
+      await settle();
+    }
     assert.deepEqual(failed(), []);
     assert.deepEqual(published().map((c) => c.target), [alpha.user]);
     assert.equal(warnings.filter((w) => w.includes(orphan.teamId)).length, 1);
+  });
+});
+
+describe("a token in the environment that belongs to another workspace", () => {
+  beforeEach(() => {
+    process.env.SLACK_BOT_TOKEN = alpha.token;
+  });
+  afterEach(() => {
+    delete process.env.SLACK_BOT_TOKEN;
+    process.env.SOCKET_MODE = "false";
+  });
+  // Booleans only, so a failure cannot print a token.
+  const usesEnvToken = async (teamId: unknown) => (await getBotTokenForTeam(teamId as string)) === alpha.token;
+
+  test("is never used for a workspace without its own in OAuth mode", async () => {
+    await createPace(orphan, running());
+    await createPace(beta, running());
+    await worker.tick();
+    await waitForPublishes(1);
+    assert.deepEqual(failed(), []);
+    assert.deepEqual([...new Set(calls.map((c) => c.workspace))], [beta.teamId]);
+    assert.equal(warnings.filter((w) => w.includes(orphan.teamId)).length, 1);
+  });
+
+  test("is not used either when the workspace is unknown or the database read fails", async () => {
+    assert.equal(await usesEnvToken(null), false);
+    assert.equal(await usesEnvToken("default"), false);
+    assert.equal(await usesEnvToken({ not: "a team id" }), false); // Prisma rejects the query
+    assert.equal(warnings.filter((w) => w.includes("Failed to resolve bot token")).length, 1);
+  });
+
+  test("still serves the only workspace in Socket Mode", async () => {
+    process.env.SOCKET_MODE = "true";
+    assert.equal(await usesEnvToken("default"), true);
+    assert.equal(await usesEnvToken(orphan.teamId), true);
+    assert.equal(await usesEnvToken(beta.teamId), false);
+    delete process.env.SOCKET_MODE; // Socket Mode is the default
+    assert.equal(await usesEnvToken(orphan.teamId), true);
   });
 });
 

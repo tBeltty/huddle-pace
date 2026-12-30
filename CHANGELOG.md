@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App Home shows the progress of a running pace to its speakers in every workspace. Slack was rejecting those updates.
 - A scheduled pace also starts from the periodic Huddle check, which covers Huddles that Slack does not announce to HuddlePace.
 - The missed Huddle message shows the time in each person's timezone when the workspace uses that setting.
+- HuddlePace never uses the Slack access of one workspace to send the timed messages of another.
 
 ## [1.14.1] - 2026-10-17
 
